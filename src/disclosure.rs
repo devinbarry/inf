@@ -4,8 +4,8 @@ use crate::error::{IfpError, Result};
 use serde_json::Value;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
-use std::os::fd::FromRawFd;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::fd::{BorrowedFd, FromRawFd};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
@@ -75,17 +75,25 @@ fn private_descriptor(fd: i32) -> Result<File> {
     }
     let file = unsafe { File::from_raw_fd(copied) };
     let metadata = file.metadata().map_err(|_| invalid())?;
-    let kind = metadata.mode() & libc::S_IFMT;
-    if kind != libc::S_IFIFO && (kind != libc::S_IFREG || metadata.mode() & 0o077 != 0) {
+    // std's file type and metadata have the same integer widths on every Unix. libc's `mode_t`, `dev_t` and
+    // `ino_t` do not: they are narrower on macOS than on Linux, so comparing them with std's values fails to compile
+    // there.
+    let kind = metadata.file_type();
+    if !kind.is_fifo() && (!kind.is_file() || metadata.mode() & 0o077 != 0) {
         return Err(invalid());
     }
     for public in [1, 2] {
-        let mut info = std::mem::MaybeUninit::<libc::stat>::uninit();
-        if unsafe { libc::fstat(public, info.as_mut_ptr()) } == 0 {
-            let info = unsafe { info.assume_init() };
-            if metadata.dev() == info.st_dev && metadata.ino() == info.st_ino {
-                return Err(invalid());
-            }
+        // A closed stdout or stderr cannot be the destination, so a failed duplicate is skipped.
+        let borrowed = unsafe { BorrowedFd::borrow_raw(public) };
+        let Ok(info) = borrowed
+            .try_clone_to_owned()
+            .map(File::from)
+            .and_then(|f| f.metadata())
+        else {
+            continue;
+        };
+        if metadata.dev() == info.dev() && metadata.ino() == info.ino() {
+            return Err(invalid());
         }
     }
     Ok(file)
@@ -167,5 +175,39 @@ mod tests {
         for fd in [0, 1, 2, -1] {
             assert!(private_descriptor(fd).is_err());
         }
+    }
+
+    fn pipe() -> (std::os::fd::OwnedFd, std::os::fd::OwnedFd) {
+        use std::os::fd::OwnedFd;
+        let mut fds = [0; 2];
+        assert_eq!(unsafe { libc::pipe(fds.as_mut_ptr()) }, 0);
+        unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) }
+    }
+
+    #[test]
+    fn accepts_the_write_end_of_a_pipe_and_refuses_the_read_end() {
+        use std::os::fd::AsRawFd;
+        let (read_end, write_end) = pipe();
+        assert!(private_descriptor(write_end.as_raw_fd()).is_ok());
+        assert!(private_descriptor(read_end.as_raw_fd()).is_err());
+    }
+
+    #[test]
+    fn accepts_an_owner_private_file_and_refuses_one_others_can_read() {
+        use std::os::fd::AsRawFd;
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("inf-disclosure-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("destination");
+        let file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+            .unwrap();
+        assert!(private_descriptor(file.as_raw_fd()).is_ok());
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
+        assert!(private_descriptor(file.as_raw_fd()).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
