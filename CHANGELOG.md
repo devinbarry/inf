@@ -5,6 +5,20 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.1] - 2026-11-11
+
+### Fixed
+
+- `inf` builds on macOS again. The check that a credential destination is a private pipe or file compared libc's
+  `mode_t`, `dev_t` and `ino_t` with std's values, and those types are narrower on macOS than on Linux. It now uses
+  std's file type and metadata on every platform.
+
+### Changed
+
+- Rust toolchain 1.99.1 (was 1.97.1).
+- Dependency refresh: 43 crates moved to their latest compatible releases. `rustls-pki-types` stays at 1.15.1
+  because 1.16.0 was published less than 48 hours before this release.
+
 ## [0.4.0] - 2026-11-03
 
 ### Added
