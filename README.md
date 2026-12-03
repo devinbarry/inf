@@ -359,3 +359,11 @@ rediscovering.
 ## License
 
 MIT
+
+## Post-quantum cryptography
+
+New public-key encryption, key exchange and signatures must use supported post-quantum cryptography.
+A standard hybrid is suitable when the post-quantum component is required. Defer new classical-only
+dependencies. When changing an existing classical path, migrate it as soon as its peers and recovery
+tools support the replacement. Preserve authentication and historical reads. Check the HTTPS
+connection to the secrets service separately from the algorithms used to authenticate sessions.
