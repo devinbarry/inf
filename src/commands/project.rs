@@ -227,7 +227,7 @@ pub async fn role_create(
     name: &str,
     slug: &str,
     environment: &str,
-    secret_paths: &[String],
+    (secret_paths, edit): (&[String], Option<&str>),
     format: Format,
 ) -> Result<()> {
     if secret_paths.is_empty() || secret_paths.iter().any(|path| !path.starts_with('/')) {
@@ -235,6 +235,24 @@ pub async fn role_create(
             "each --secret-path must start with '/'".into(),
         ));
     }
+    let edit = edit
+        .map(|selector| {
+            selector
+                .split_once(':')
+                .filter(|(folder, key)| {
+                    secret_paths.iter().any(|path| path == folder)
+                        && !key.is_empty()
+                        && key
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+                })
+                .ok_or_else(|| {
+                    IfpError::Usage(
+                        "--edit-secret requires a readable PATH:KEY with an exact key".into(),
+                    )
+                })
+        })
+        .transpose()?;
     let projects = client.list_projects().await?;
     let matched = resolve::project(&projects, query)?;
     let project = client.get_project(&matched.id).await?;
@@ -250,7 +268,7 @@ pub async fn role_create(
         ));
     }
     let role = client
-        .create_secret_reader_role(&project.id, name, slug, environment, secret_paths)
+        .create_secret_role(&project.id, name, slug, environment, secret_paths, edit)
         .await?;
     output::emit(format, &role, || output::json(&role));
     Ok(())

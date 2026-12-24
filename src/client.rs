@@ -430,36 +430,36 @@ impl InfisicalClient {
         Ok(response.role)
     }
 
-    /// Native custom role with exact, mandatory scope and no write permissions.
+    /// Native custom role with exact, mandatory scope and at most one editable secret.
     /// The server enforces the RBAC licence and caller's role:create permission.
-    pub async fn create_secret_reader_role(
+    pub async fn create_secret_role(
         &self,
         project_id: &str,
         name: &str,
         slug: &str,
         environment: &str,
         secret_paths: &[String],
+        edit: Option<(&str, &str)>,
     ) -> Result<ProjectRole> {
         #[derive(serde::Deserialize)]
         struct Response {
             role: ProjectRole,
         }
+        let mut permissions = vec![json!({
+            "subject":"secrets", "action":["describeSecret","readValue"],
+            "conditions":{"environment":{"$eq":environment},"secretPath":{"$in":secret_paths}}
+        })];
+        if let Some((path, key)) = edit {
+            permissions.push(json!({
+                "subject":"secrets", "action":["edit"],
+                "conditions":{"environment":{"$eq":environment},"secretPath":{"$eq":path},"secretName":{"$eq":key}}
+            }));
+        }
         let response: Response = self
             .send_json(
                 Method::POST,
                 &format!("/v1/projects/{project_id}/roles"),
-                &json!({
-                    "name": name,
-                    "slug": slug,
-                    "permissions": [{
-                        "subject": "secrets",
-                        "action": ["describeSecret", "readValue"],
-                        "conditions": {
-                            "environment": {"$eq": environment},
-                            "secretPath": {"$in": secret_paths},
-                        },
-                    }],
-                }),
+                &json!({"name":name, "slug":slug, "permissions":permissions}),
             )
             .await?;
         Ok(response.role)

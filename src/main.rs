@@ -161,7 +161,7 @@ enum ProjectRoleCommands {
     Ls { project: String },
     /// Read a role and its permissions by exact slug
     Get { project: String, slug: String },
-    /// Create a read-only secret role for one environment and exact folder paths
+    /// Create a secret role for one environment and exact folder paths (read-only by default)
     Create {
         /// Project id, slug, name, or a unique substring
         project: String,
@@ -175,6 +175,9 @@ enum ProjectRoleCommands {
         /// Exact folder path (repeat for multiple paths); does not include descendants
         #[arg(long, default_value = "/")]
         secret_path: Vec<String>,
+        /// Also allow editing one existing secret in a specified readable folder
+        #[arg(long, value_name = "PATH:KEY")]
+        edit_secret: Option<String>,
     },
 }
 
@@ -596,6 +599,7 @@ async fn run(cli: Cli) -> Result<()> {
                     slug,
                     environment,
                     secret_path,
+                    edit_secret,
                 } => {
                     commands::project::role_create(
                         &client,
@@ -603,7 +607,7 @@ async fn run(cli: Cli) -> Result<()> {
                         &name,
                         &slug,
                         &environment,
-                        &secret_path,
+                        (&secret_path, edit_secret.as_deref()),
                         format,
                     )
                     .await

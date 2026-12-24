@@ -1315,6 +1315,77 @@ async fn secret_reader_role_has_only_exact_environment_and_folder_access() {
 }
 
 #[tokio::test]
+async fn role_edit_is_limited_to_one_exact_folder_and_key() {
+    let mut server = mockito::Server::new_async().await;
+    let projects = server
+        .mock("GET", "/api/v1/projects")
+        .with_status(200)
+        .with_body(r#"{"projects":[{"id":"p1","name":"Billing","slug":"billing"}]}"#)
+        .create_async()
+        .await;
+    let project = server.mock("GET", "/api/v1/projects/p1")
+        .with_status(200).with_body(r#"{"project":{"id":"p1","name":"Billing","slug":"billing","environments":[{"id":"e1","name":"Development","slug":"dev"},{"id":"e2","name":"Production","slug":"prod"}]}}"#)
+        .create_async().await;
+    let role = server.mock("POST", "/api/v1/projects/p1/roles")
+        .match_header("authorization", format!("Bearer {}", session_token()).as_str())
+        .match_body(mockito::Matcher::Json(serde_json::json!({
+            "name": "Dev reader", "slug": "dev-reader",
+            "permissions": [{"subject": "secrets", "action": ["describeSecret", "readValue"],
+                "conditions": {"environment": {"$eq": "dev"}, "secretPath": {"$in": ["/", "/service"]}}},
+                {"subject":"secrets","action":["edit"],"conditions":{"environment":{"$eq":"dev"},"secretPath":{"$eq":"/service"},"secretName":{"$eq":"API_KEY"}}}],
+        })))
+        .with_status(200).with_body(r#"{"role":{"id":"r1","name":"Dev reader","slug":"dev-reader","permissions":[{"subject":"secrets","action":["describeSecret","readValue"],"conditions":{"environment":{"$eq":"dev"},"secretPath":{"$in":["/","/service"]}}}]}}"#)
+        .create_async().await;
+    let out = Run::new(&server.url()).exec(&[
+        "project",
+        "role",
+        "create",
+        "billing",
+        "--name",
+        "Dev reader",
+        "--slug",
+        "dev-reader",
+        "--environment",
+        "dev",
+        "--secret-path",
+        "/",
+        "--secret-path",
+        "/service",
+        "--edit-secret",
+        "/service:API_KEY",
+    ]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(stderr(&out).is_empty());
+    projects.assert_async().await;
+    project.assert_async().await;
+    role.assert_async().await;
+}
+
+#[tokio::test]
+async fn invalid_secret_edits_fail_before_any_request() {
+    let server = mockito::Server::new_async().await;
+    let run = Run::new(&server.url());
+    for selector in ["/:*", "/:", "/elsewhere:KEY", "KEY", "/:a:b"] {
+        let out = run.exec(&[
+            "project",
+            "role",
+            "create",
+            "billing",
+            "--name",
+            "Editor",
+            "--slug",
+            "editor",
+            "--environment",
+            "dev",
+            "--edit-secret",
+            selector,
+        ]);
+        assert!(!out.status.success());
+        assert!(stderr(&out).contains("--edit-secret"), "{}", stderr(&out));
+    }
+}
+
+#[tokio::test]
 async fn secret_reader_role_rejects_unknown_environment_without_mutation() {
     let mut server = mockito::Server::new_async().await;
     server

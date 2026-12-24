@@ -173,7 +173,7 @@ sending an empty slug to the API.
 
 ### Project roles
 
-Create a read-only secret role for an existing environment, then assign its slug
+Create a scoped secret role for an existing environment, then assign its slug
 using `identity create --role` or `identity set-role --role`:
 
 ```sh
@@ -183,11 +183,12 @@ inf project role create billing --name "Production reader" --slug prod-reader --
 inf project role get billing dev-reader
 ```
 
-`create` grants only `secrets:describeSecret` and `secrets:readValue`, restricted
+By default, `create` grants only `secrets:describeSecret` and `secrets:readValue`, restricted
 by exact environment slug and exact folder paths. `--secret-path` defaults to
 `/`; repeat it to include several folders. Explicit paths replace the default.
-Descendants are not included and wildcard characters are literal. No write,
-folder-management, import-management, or administrative permissions are granted.
+Descendants are not included and wildcard characters are literal. To allow editing one existing
+secret, add `--edit-secret /service:API_KEY` with an explicitly readable path such as `--secret-path /service`.
+This adds only `secrets:edit` with exact environment, path and key conditions. It grants no create or delete permission.
 Use `get` to inspect permissions: the native list endpoint omits them.
 
 These commands reuse the existing login and native project-role API. Creating a
