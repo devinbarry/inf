@@ -5,6 +5,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-24
+
+### Added
+
+- `inf project role create --edit-secret /service:API_KEY` allows a role to edit one existing secret
+  in a readable folder. The environment, folder and key must match exactly. Roles remain read-only by default.
+
+### Fixed
+
+- Updated the locked versions of serde, serde_json, url and pin-project-lite to resolve security
+  advisories and replace yanked releases.
+
 ## [0.4.1] - 2026-11-11
 
 ### Fixed
